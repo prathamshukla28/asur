@@ -105,8 +105,10 @@ jobs:
 
       # Default addopts excludes the `integration` marker: stdlib unit suite only
       # (no GPU, no network). Tests that need the ffmpeg binary skip without it.
-      - name: Pytest (unit suite)
-        run: pytest -q
+      # Coverage is reported; the floor is [tool.coverage.report] fail_under,
+      # which is set for exactly this no-ffmpeg setup.
+      - name: Pytest (unit suite + coverage)
+        run: pytest -q --cov --cov-report=term
 
   ffmpeg-integration:
     name: real FFmpeg render + measured viral check
@@ -122,8 +124,10 @@ jobs:
       - name: Install core + pinned dev tools
         run: pip install ".[dev]"
       # The SDXL test self-skips without the [generation] extra (no torch here).
-      - name: Pytest (integration tier + ffmpeg-backed unit tests)
-        run: pytest -q -m integration && pytest -q
+      # With ffmpeg the ffmpeg-backed unit tests run too, so the unit-suite
+      # coverage floor is higher here (measured 81.6%).
+      - name: Pytest (integration tier + ffmpeg-backed unit tests + coverage)
+        run: pytest -q -m integration && pytest -q --cov --cov-report=term --cov-fail-under=81
       - name: End-to-end demo (script -> render -> viral check -> publish gate)
         run: |
           mkdir -p /tmp/asur-demo

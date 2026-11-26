@@ -57,6 +57,7 @@ dev = [
     "ruff==0.16.10",
     "mypy==2.4.0",
     "pytest==9.1.1",
+    "pytest-cov==7.1.0",
 ]
 
 [project.scripts]
@@ -100,3 +101,19 @@ markers = [
     "integration: real-render pipeline test; needs the ffmpeg binary; opt-in only",
 ]
 addopts = "-m 'not integration'"
+
+[tool.coverage.run]
+# `pytest --cov` measures the asur package only. Branch coverage is not used,
+# so the number is plain line coverage.
+source = ["asur"]
+
+[tool.coverage.report]
+# Floor for the fast unit suite (`pytest --cov`) in the leanest supported setup:
+# no ffmpeg, no speech engine, no [generation] extra, so the ffmpeg-backed tests
+# skip. That is how the CI unit matrix runs; measured there at 76.8%. With
+# ffmpeg present the same suite measures 81.6%, and the CI ffmpeg job enforces
+# that with `--cov-fail-under=81`. Lines marked `# pragma: no cover` need the
+# [generation] extra or a real model and are excluded.
+fail_under = 76
+show_missing = true
+skip_covered = true

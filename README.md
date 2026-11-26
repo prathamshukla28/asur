@@ -111,7 +111,11 @@ voice licence is still recorded as non-commercial. Real AI backgrounds (SDXL
 via `asur[generation]`, with a Ken Burns zoom) are the next step up.
 
 Without `--self-approve`, the run stops at the first human gate
-(`HERO_PROOF_APPROVED`). You watch `hero-proof.mp4` first, then approve.
+(`HERO_PROOF_APPROVED`). You watch `hero-proof.mp4` first, then approve it by
+re-running the same command with `--self-approve`. The re-run rebuilds every
+stage as a new artifact version. Hook memory compares hooks against other
+projects only, so this project's hooks from the first run do not count as
+repeats.
 
 ---
 
@@ -218,6 +222,11 @@ mypy asur
 
 CI also asserts that importing the core pulls in no heavy or network
 dependency. Test counts are not hard-coded here; run the suite.
+
+Coverage (`pytest-cov`, configured in `pyproject.toml`): `python3 -m pytest -q --cov`.
+The fast suite covers 81.6% of `asur` with ffmpeg installed and 76.8% without
+it, because the ffmpeg-backed tests skip (measured on macOS, Python 3.12). CI
+reports coverage in both setups and fails below 81% and 76%.
 
 Layout: `asur/core` (artifacts, gates, identity), `asur/script` (SCRIPT
 stages), `asur/llm` (provider interface; the network adapters are in

@@ -8,6 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Re-running a project no longer HOLDs on originality. The README flow (stop at
+  human gate #1, watch the hero proof, re-run with `--self-approve`) failed:
+  the first run recorded all of the project's hooks in hook memory, and the
+  re-run regenerated the same script and compared it against those records,
+  so its own hooks counted as repeats ("selected hook is derivative of a prior
+  hook"). The originality and hook-fatigue checks are meant to catch repeats
+  across videos, and one project is one video, so `build_script_chain` (and
+  `verify-repro`) now compare only against other projects' hooks
+  (`HookMemory.prior_hook_texts(exclude_project=...)`). Every run is still
+  recorded, and another project in the same project root that reuses the
+  hooks is still flagged.
+- `to_otio` exported times in the wrong unit. It passed seconds as the
+  `RationalTime` value, which OTIO reads as frames, so a 51.2 s timeline came
+  out 1.7 s long (30x short at 30 fps). It also ignored each clip's
+  `timeline_start` (clips were packed back to back from zero) and labelled
+  audio tracks as video. Now times are whole frames at the timeline fps, Gaps
+  place each clip at its `timeline_start`, overlapping clips go on an extra
+  lane, a non-1.0 speed becomes a `LinearTimeWarp`, and audio tracks use the
+  Audio kind.
 - Dead air in narrated renders, the root cause of the README demo's
   `long_silence` hold. Scenes were sized from the script's 2.5 words/s
   estimate. The system voice speaks faster, and each line was padded out to its
@@ -24,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   99, the verdict became PASS, and the gate reached PUBLISH_READY.
 
 ### Added
+- Coverage: `pytest-cov` in the `dev` extra, `[tool.coverage]` in
+  `pyproject.toml`, and CI reports it. Fast suite: 81.6% with ffmpeg, 76.8%
+  without (the ffmpeg-backed tests skip). The floors are 81 and 76.
 - `ASUR_FFMPEG` / `ASUR_FFPROBE` environment overrides (`asur/core/binaries.py`):
   every ffmpeg/ffprobe call (render, narration, viral-check probe, hero proof)
   resolves its binary in one place. That lets a drawtext-capable static build
