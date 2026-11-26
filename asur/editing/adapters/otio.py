@@ -41,12 +41,58 @@ def _timeline_dict(timeline: Any) -> dict:
     return to_dict() if callable(to_dict) else dict(timeline)
 
 
+def _frames(seconds: float, rate: float) -> int:
+    """Seconds -> a whole frame count at *rate* (NLE interchange is frame-based)."""
+    return max(round(seconds * rate), 0)
+
+
+def _lanes(clips: list[dict], rate: float) -> list[list[tuple[int, int, dict]]]:
+    """Place clips on sequential lanes as ``(start_frame, duration_frames, clip)``.
+
+    An OTIO Track is sequential: each child starts where the previous one ends,
+    so a clip's position is set by the Gaps before it. ASUR clips carry an
+    absolute ``timeline_start`` and may overlap on one ASUR track, so each clip
+    goes on the first lane whose last clip has ended by then (a new lane, i.e. an
+    extra OTIO track, only when it overlaps every existing one).
+    """
+    placed: list[tuple[int, int, dict]] = []
+    for clip in clips:
+        speed = float(clip.get("speed", 1.0)) or 1.0
+        src_s = max(float(clip.get("out", 0.0)) - float(clip.get("in", 0.0)), 0.0)
+        at_s = float(clip.get("timeline_start", 0.0))
+        # Round the start and the END to frames (not the duration), so clips
+        # that touch in seconds also touch in frames: no 1-frame overlap or gap.
+        start, end = _frames(at_s, rate), _frames(at_s + src_s / speed, rate)
+        placed.append((start, max(end - start, 0), clip))
+    placed.sort(key=lambda item: item[0])  # stable: equal starts keep track order
+    lanes: list[list[tuple[int, int, dict]]] = []
+    ends: list[int] = []
+    for start, dur, clip in placed:
+        for i, lane_end in enumerate(ends):
+            if start >= lane_end:
+                lanes[i].append((start, dur, clip))
+                ends[i] = start + dur
+                break
+        else:
+            lanes.append([(start, dur, clip)])
+            ends.append(start + dur)
+    return lanes
+
+
 def to_otio(timeline: Any) -> Any:  # pragma: no cover - needs the generation extra
     """Convert an ASUR Timeline (or its to_dict()) to an OTIO Timeline.
 
     Requires asur[generation]; raises RuntimeError otherwise. Human-run, local-only.
     Builds the standard OTIO track/clip structure for interoperability, and stashes
     the authoritative ASUR dict in timeline metadata so ``from_otio`` is lossless.
+
+    Time units: ASUR stores seconds; OTIO ``RationalTime(value, rate)`` counts
+    frames, so every time is converted to whole frames at the timeline ``fps``.
+    Each clip sits at its ``timeline_start`` (Gaps fill the space before it), its
+    ``source_range`` starts at the clip's ``in`` point, and its duration is the
+    time it occupies on the timeline, ``(out - in) / speed``. A speed other than
+    1.0 is also recorded as a ``LinearTimeWarp`` effect. Audio tracks are
+    exported with the Audio track kind.
     """
     otio = _require_otio()
     data = _timeline_dict(timeline)
@@ -61,18 +107,36 @@ def to_otio(timeline: Any) -> Any:  # pragma: no cover - needs the generation ex
 
     rate = float(data.get("fps", 30))
     for track in data.get("tracks", []):
-        otio_track = otio.schema.Track(name=str(track.get("track_id", "")))
-        for clip in track.get("clips", []):
-            start = otio.opentime.RationalTime(float(clip.get("in", 0.0)), rate)
-            dur_s = max(float(clip.get("out", 0.0)) - float(clip.get("in", 0.0)), 0.0)
-            duration = otio.opentime.RationalTime(dur_s, rate)
-            otio_clip = otio.schema.Clip(
-                name=str(clip.get("clip_id", "")),
-                source_range=otio.opentime.TimeRange(start_time=start, duration=duration),
-            )
-            otio_clip.metadata[_ASUR_METADATA_KEY] = json.dumps(clip, sort_keys=True)
-            otio_track.append(otio_clip)
-        otio_timeline.tracks.append(otio_track)
+        kind = (otio.schema.TrackKind.Audio if track.get("type") == "audio"
+                else otio.schema.TrackKind.Video)
+        track_id = str(track.get("track_id", ""))
+        for lane_no, lane in enumerate(_lanes(list(track.get("clips", [])), rate)):
+            name = track_id if lane_no == 0 else f"{track_id}#{lane_no + 1}"
+            otio_track = otio.schema.Track(name=name, kind=kind)
+            position = 0
+            for start, dur, clip in lane:
+                if start > position:
+                    otio_track.append(otio.schema.Gap(
+                        source_range=otio.opentime.TimeRange(
+                            start_time=otio.opentime.RationalTime(0, rate),
+                            duration=otio.opentime.RationalTime(start - position, rate),
+                        )
+                    ))
+                otio_clip = otio.schema.Clip(
+                    name=str(clip.get("clip_id", "")),
+                    source_range=otio.opentime.TimeRange(
+                        start_time=otio.opentime.RationalTime(
+                            _frames(float(clip.get("in", 0.0)), rate), rate),
+                        duration=otio.opentime.RationalTime(dur, rate),
+                    ),
+                )
+                speed = float(clip.get("speed", 1.0))
+                if speed != 1.0:
+                    otio_clip.effects.append(otio.schema.LinearTimeWarp(time_scalar=speed))
+                otio_clip.metadata[_ASUR_METADATA_KEY] = json.dumps(clip, sort_keys=True)
+                otio_track.append(otio_clip)
+                position = start + dur
+            otio_timeline.tracks.append(otio_track)
     return otio_timeline
 
 

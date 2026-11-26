@@ -157,6 +157,52 @@ def test_otio_round_trip_when_extra_present():
     assert restored == timeline.to_dict()
 
 
+def test_otio_export_uses_frames_at_the_timeline_rate():
+    """OTIO RationalTime counts frames, ASUR stores seconds: positions, durations and
+    the total must come out in seconds unchanged after a serialize/parse round trip.
+
+    Skipped unless opentimelineio (asur[generation]) is installed.
+    """
+    otio_lib = pytest.importorskip("opentimelineio")
+    from asur.editing.adapters import otio
+
+    data = _edit_chain()["timeline"].to_dict()
+    # A clip that starts late (needs a gap), one at 2x speed, and an overlap.
+    video = next(t for t in data["tracks"] if t["type"] == "video")
+    late = dict(video["clips"][0], clip_id="clip-late", timeline_start=60.0, out=2.0)
+    fast = dict(video["clips"][0], clip_id="clip-fast", timeline_start=70.0, out=4.0, speed=2.0)
+    over = dict(video["clips"][0], clip_id="clip-over", timeline_start=1.0, out=1.5)
+    video["clips"] += [late, fast, over]
+    data["duration_s"] = 72.0
+
+    text = otio_lib.adapters.write_to_string(otio.to_otio(data), "otio_json")
+    restored = otio_lib.adapters.read_from_string(text, "otio_json")
+    assert otio.from_otio(restored) == data
+
+    rate = float(data["fps"])
+    assert restored.duration().to_seconds() == pytest.approx(72.0)
+    placed = {}
+    for track in restored.tracks:
+        kinds = {t["track_id"]: t["type"] for t in data["tracks"]}
+        expected_kind = "Audio" if kinds[track.name.split("#")[0]] == "audio" else "Video"
+        assert track.kind == expected_kind
+        for child in track:
+            assert child.source_range.duration.rate == rate
+            if isinstance(child, otio_lib.schema.Clip):
+                placed[child.name] = (track.range_of_child(child), child)
+    for t in data["tracks"]:
+        for c in t["clips"]:
+            rng, clip = placed[c["clip_id"]]
+            assert rng.start_time.to_seconds() == pytest.approx(c["timeline_start"], abs=0.5 / rate)
+            want = (c["out"] - c["in"]) / c.get("speed", 1.0)
+            assert rng.duration.to_seconds() == pytest.approx(want, abs=1 / rate)
+            assert clip.source_range.start_time.to_seconds() == pytest.approx(c["in"])
+    assert [e.time_scalar for e in placed["clip-fast"][1].effects] == [2.0]
+    # The overlapping clip went to a second lane of the same ASUR track.
+    over_track = next(t for t in restored.tracks if any(ch.name == "clip-over" for ch in t))
+    assert over_track.name == f"{video['track_id']}#2"
+
+
 # --- G: versioning + manual controls --------------------------------------
 
 def test_modify_records_a_new_version():
