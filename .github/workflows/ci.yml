@@ -128,6 +128,16 @@ jobs:
       # coverage floor is higher here (measured 81.6%).
       - name: Pytest (integration tier + ffmpeg-backed unit tests + coverage)
         run: pytest -q -m integration && pytest -q --cov --cov-report=term --cov-fail-under=81
+      # The runner's apt ffmpeg (8.0.1 amd64v3) segfaults in the xfade join, so the step
+      # above exercises the hard-cut fallback. Also run the integration tier on a
+      # hash-pinned, known-good ffmpeg 7.1, where any xfade fallback fails the job.
+      - name: Pinned ffmpeg 7.1 (imageio-ffmpeg, hash-checked)
+        run: pip install --require-hashes --no-deps -r .github/ffmpeg-pin.txt
+      - name: Integration tier on pinned ffmpeg (xfade must not fall back)
+        run: |
+          export ASUR_FFMPEG="$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+          "$ASUR_FFMPEG" -hide_banner -filters | grep -q xfade
+          pytest -q -m integration -W "error:xfade transitions failed:RuntimeWarning"
       - name: End-to-end demo (script -> render -> viral check -> publish gate)
         run: |
           mkdir -p /tmp/asur-demo

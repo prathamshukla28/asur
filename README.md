@@ -38,6 +38,11 @@ export ASUR_FFMPEG="$(~/.venvs/asur-ffmpeg/bin/python -c 'import imageio_ffmpeg;
 "$ASUR_FFMPEG" -hide_banner -filters | grep drawtext           # should print the drawtext filter
 ```
 
+**Known ffmpeg issue:** the apt ffmpeg 8.0.1 (amd64v3 build) on GitHub's ubuntu runners segfaults in the
+xfade join. Asur then renders the same scenes with hard cuts, records why in the render provenance, and
+emits a `RuntimeWarning`; the video is still valid. CI therefore also runs the integration tier on the
+hash-pinned ffmpeg 7.1 above (`.github/ffmpeg-pin.txt`), where any fallback fails the job.
+
 | Variable | Effect |
 |---|---|
 | `ASUR_FFMPEG` | Path (or command name) of the ffmpeg binary used for rendering, narration and measurement. |

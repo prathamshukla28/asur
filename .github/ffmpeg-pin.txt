@@ -1,0 +1,5 @@
+# Known-good ffmpeg 7.1 (with xfade and drawtext) for CI, installed by exact hash.
+# The ubuntu runner's apt ffmpeg 8.0.1 (amd64v3) segfaults in the xfade join.
+imageio-ffmpeg==0.6.0 \
+    --hash=sha256:c7e46fcec401dd990405049d2e2f475e2b397779df2519b544b8aab515195282 \
+    --hash=sha256:1d47bebd83d2c5fc770720d211855f208af8a596c82d17730aa51e815cdee6dc
