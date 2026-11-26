@@ -82,7 +82,10 @@ def build_script_chain(
     audience = build_audience(idea, research, pid, identity=identity, generator=generator)
     strategy = build_strategy(idea, audience, pid, identity=identity)
     memory = HookMemory(ws.project_root).ensure()
-    prior = memory.prior_hook_texts()
+    # Compare against OTHER projects' hooks only: one project is one video, and a
+    # re-run of this project (same idea again, or resuming after gate #1) must
+    # not see its own earlier hooks as repeats (HookMemory.prior_hook_texts).
+    prior = memory.prior_hook_texts(exclude_project=pid)
     hooks = build_hooks(strategy, pid, identity=identity, prior_hooks=prior, generator=generator)
     script = build_script(strategy, hooks, pid, identity=identity, generator=generator)
     qa, result = build_qa_report(script, pid, hooks_artifact=hooks,
@@ -93,7 +96,8 @@ def build_script_chain(
         ws.save_artifact(art)
     recorded = memory.record_many(hooks.body.get("hooks", []), event="generated",
                                   project_id=pid, identity=identity)
-    notes = [f"hook memory: compared against {len(prior)} remembered, recorded {recorded}"]
+    notes = [f"hook memory: compared against {len(prior)} remembered from other projects, "
+             f"recorded {recorded}"]
     return ScriptResult(artifacts=artifacts, gate=result, notes=notes)
 
 

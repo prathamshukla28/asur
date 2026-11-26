@@ -39,3 +39,26 @@ def test_run_end_to_end_produces_mp4_trail_and_measured_check(tmp_path, capsys, 
     log = (tmp_path / ".asur" / "runs" / "run-1.jsonl").read_text().splitlines()
     states = [json.loads(line).get("tokens", {}).get("state") for line in log]
     assert "QA" in states
+
+
+def test_stop_at_gate_one_then_self_approve_resumes_with_real_renders(tmp_path, capsys, monkeypatch):
+    """README flow, real ffmpeg: HOLD at human gate #1, then re-run with --self-approve.
+
+    The re-run regenerates the script; its own earlier hooks must not count as
+    repeats, so it clears the originality check and human gate #1 and renders.
+    """
+    monkeypatch.delenv("ASUR_LLM", raising=False)
+    argv = ["run", "--idea", "why most people waste money on AI tools",
+            "--takeaway", "cancel AI subscriptions that run the same underlying model",
+            "--project", str(tmp_path), "--no-voice"]
+    assert main(argv) == 1
+    out = capsys.readouterr().out
+    assert "HELD at HERO_PROOF_APPROVED" in out
+    assert (tmp_path / "youtube" / tmp_path.name / "render" / "hero-proof.mp4").is_file()
+
+    code = main([*argv, "--self-approve"])
+    out = capsys.readouterr().out
+    assert code in (0, 1)  # a silent render may still HOLD later, at the publish checks
+    assert "[HOLD] originality" not in out
+    assert "[->] HERO_PROOF_APPROVED" in out
+    assert "[->] QA" in out

@@ -198,8 +198,9 @@ def verify_reproducible(workspace: Workspace) -> dict[str, Any]:
         if artifact is not None:
             stored[kind] = artifact
 
-    prior_hooks = HookMemory(workspace.project_root).prior_hook_texts()
     project_id = workspace.project_id
+    # The same view the run saw: other projects' hooks, not this project's own.
+    prior_hooks = HookMemory(workspace.project_root).prior_hook_texts(exclude_project=project_id)
 
     stages: list[dict[str, Any]] = []
     for kind in FULL_CHAIN:

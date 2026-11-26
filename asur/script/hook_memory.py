@@ -119,15 +119,28 @@ class HookMemory:
                 records.append(parse_json(line))
         return records
 
-    def prior_hook_texts(self, *, events: Iterable[str] = HOOK_EVENTS) -> list[str]:
+    def prior_hook_texts(
+        self,
+        *,
+        events: Iterable[str] = HOOK_EVENTS,
+        exclude_project: str | None = None,
+    ) -> list[str]:
         """Distinct hook texts seen in the given *events*, in first-seen order.
 
         This is what feeds ``build_hooks(prior_hooks=...)``.
+
+        ``exclude_project`` drops every record written by that project id. The
+        originality and hook-fatigue checks look for repeats ACROSS videos; one
+        project is one video, so a re-run of the same project (the same idea
+        again, or resuming after HOLD at human gate #1) must not count its own
+        earlier hooks as repeats. Another project's hooks still count.
         """
         wanted = set(events)
         seen: list[str] = []
         seen_set: set[str] = set()
         for rec in self.all_records():
+            if exclude_project is not None and rec.get("project_id") == exclude_project:
+                continue
             if rec.get("event") in wanted:
                 text = rec.get("hook", "")
                 if text and text not in seen_set:
