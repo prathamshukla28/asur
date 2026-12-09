@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `studio/edit_video.py` and `studio/render_demo.py` judged their finished
+  videos against the 15 s hero-proof cap (the `verify_render` default), so a
+  correct 19 s edit printed `status:fail`. Both now pass the final-render
+  ceiling for the platform, `hero_proof.final_render_cap_s()`, which is the
+  rule `build_final_render` already used (no upper cap for Instagram Reels,
+  the band's upper bound otherwise).
 - Re-running a project no longer HOLDs on originality. The README flow (stop at
   human gate #1, watch the hero proof, re-run with `--self-approve`) failed:
   the first run recorded all of the project's hooks in hook memory, and the

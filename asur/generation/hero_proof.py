@@ -50,6 +50,20 @@ def _hero_cap_s(duration_band_s: tuple[float, float] | None) -> float:
     return float(duration_band_s[1])
 
 
+def final_render_cap_s(platform: str | None = None) -> float:
+    """Duration ceiling for a FULL final render (not a hero proof) on ``platform``.
+
+    A finished video is judged against the platform band's upper bound, never
+    the short hero-proof cap: a 19 s Reel is a valid final video even though it
+    is longer than the 15 s hero proof. A platform that declares no band
+    (Instagram Reels) imposes no upper ceiling here; the band itself is a QA
+    warn-not-fail concern (G16), handled in final_qa. Pass the result to
+    :func:`verify_render` as ``max_duration_s``.
+    """
+    band = get_platform(platform).format_spec.duration_band_s
+    return float("inf") if band is None else float(band[1])
+
+
 def _target_spec(platform: str | None) -> tuple[dict[str, Any], float]:
     """Return (target_spec dict, hero_cap_s) for the chosen platform pack.
 

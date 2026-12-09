@@ -25,7 +25,6 @@ from typing import Any
 
 from ..core.envelope import Artifact, make_artifact
 from ..core.identity import Identity
-from ..platforms import get_platform
 from . import hero_proof, source_ref
 
 # Re-exported so callers (and tests) catch the one render failure type here.
@@ -104,11 +103,9 @@ def build_final_render(
     adapter_result = ffmpeg.render(timeline, str(out_path), **adapter_kwargs)
 
     # A FULL final render is not a hero proof: its duration ceiling is the
-    # platform band's upper bound, not the short hero cap. An undeclared band
-    # (Instagram) imposes no upper duration cap here; the platform band is a QA
-    # warn-not-fail concern (G16), handled in final_qa, not a hard render gate.
-    band = get_platform(platform).format_spec.duration_band_s
-    final_cap = float("inf") if band is None else float(band[1])
+    # platform band's upper bound, not the short hero cap (see
+    # hero_proof.final_render_cap_s).
+    final_cap = hero_proof.final_render_cap_s(platform)
     verify = hero_proof.verify_render(
         out_path, platform=platform, max_duration_s=final_cap
     )

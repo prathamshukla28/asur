@@ -48,7 +48,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from asur.generation.hero_proof import verify_render
+from asur.generation.hero_proof import final_render_cap_s, verify_render
 
 WIDTH = 1080
 HEIGHT = 1920
@@ -526,9 +526,13 @@ def main(argv: list[str] | None = None) -> int:
 
     outputs = edit(src, out_dir, styles, args.caption_a, args.caption_b, args.captions)
 
-    print("\nverifying each edit with ASUR's own harness (hero_proof.verify_render)...")
+    # Each edit is a finished short (up to TARGET_SECONDS long), not a 5-15 s hero
+    # proof, so it is judged against the final-render ceiling for the platform.
+    final_cap = final_render_cap_s()
+    print("\nverifying each edit with ASUR's own harness (hero_proof.verify_render, "
+          f"final-render ceiling {final_cap:g}s)...")
     for out in outputs:
-        report = verify_render(out)
+        report = verify_render(out, max_duration_s=final_cap)
         dims = next((c for c in report["checks"] if c["check"] == "dimensions"), None)
         dim_txt = f"{dims['result']}" if dims else "n/a"
         print(f"  {out.name:<26} dimensions:{dim_txt}  status:{report['status']}")

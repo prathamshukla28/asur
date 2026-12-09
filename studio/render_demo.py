@@ -36,7 +36,7 @@ import wave
 from pathlib import Path
 
 from asur.core.identity import get_identity
-from asur.generation.hero_proof import verify_render
+from asur.generation.hero_proof import final_render_cap_s, verify_render
 from asur.script.audience import build_audience
 from asur.script.hooks import build_hooks
 from asur.script.idea import build_idea
@@ -292,8 +292,12 @@ def main(argv: list[str] | None = None) -> int:
 
     final = render(args.idea, Path(args.out))
 
-    print("\nverifying the file with ASUR's own harness (hero_proof.verify_render)...")
-    report = verify_render(final)
+    # The demo reel is a full final video (nine narrated sections), not a 5-15 s
+    # hero proof, so it is judged against the final-render ceiling.
+    final_cap = final_render_cap_s()
+    print("\nverifying the file with ASUR's own harness (hero_proof.verify_render, "
+          f"final-render ceiling {final_cap:g}s)...")
+    report = verify_render(final, max_duration_s=final_cap)
     print(f"  status : {report['status']}")
     for check in report["checks"]:
         print(f"    - {check['check']:<20} {check['result']:<8} {check['reason']}")
