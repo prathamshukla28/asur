@@ -70,7 +70,7 @@ llm = [
 # by the core.
 dev = [
     "ruff==0.16.10",
-    "mypy==2.4.0",
+    "mypy==2.4.1",
     "pytest==9.1.1",
     "pytest-cov==7.1.0",
 ]
