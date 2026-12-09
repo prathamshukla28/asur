@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `guides/make_brand_guide_v1.py` wrote `ASUR-Complete-Guide.pdf`, the same
+  file as the current (v2) guide, so running it overwrote the v2 guide. It now
+  writes `ASUR-Complete-Guide-v1.pdf`, the name the v2 guide already gives the
+  previous edition, and its docstring and footer name the right script.
 - Optional dependencies now match the imports. `librosa` was pinned in the
   `generation` extra but nothing imports it, so it is removed. `demucs` and
   `uroman` (`studio/lyric_video/timing.py`) and `reportlab` (the `guides/` PDF

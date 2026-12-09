@@ -1,11 +1,12 @@
-"""Build the ASUR Complete Brand & Project Guide PDF.
+"""Build the ASUR Complete Brand & Project Guide PDF (version 1, previous edition).
 
-Re-run this ANY time something is added or removed from ASUR so the guide
-stays the single source anyone can read to understand the whole project:
+The current edition is built by make_brand_guide.py into
+guides/ASUR-Complete-Guide.pdf. This script rebuilds the old edition only, into
+its own file, so it never overwrites the current guide:
 
-    python3 lyric_video_guide/make_brand_guide.py
+    python3 guides/make_brand_guide_v1.py
 
-Output: lyric_video_guide/ASUR-Complete-Guide.pdf
+Output: guides/ASUR-Complete-Guide-v1.pdf
 
 Design rule (reportlab built-in fonts have no sub/superscript glyphs):
 never use unicode sub/superscript characters -- they render as black boxes.
@@ -567,7 +568,7 @@ def build(out_path: Path):
     story.append(Spacer(1, 4))
     story.append(Paragraph(
         "This guide is generated from a script. Whenever ASUR changes, re-run "
-        "<font name='Courier'>python3 lyric_video_guide/make_brand_guide.py</font> to produce an updated copy. "
+        "<font name='Courier'>python3 guides/make_brand_guide_v1.py</font> to produce an updated copy. "
         "It does not update on its own.",
         S["small"]))
 
@@ -575,6 +576,7 @@ def build(out_path: Path):
 
 
 if __name__ == "__main__":
-    out = Path(__file__).resolve().parent / "ASUR-Complete-Guide.pdf"
+    # Not ASUR-Complete-Guide.pdf: that is the current (v2) guide's output.
+    out = Path(__file__).resolve().parent / "ASUR-Complete-Guide-v1.pdf"
     build(out)
     print("Wrote", out)
