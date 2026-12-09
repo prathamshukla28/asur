@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Optional dependencies now match the imports. `librosa` was pinned in the
+  `generation` extra but nothing imports it, so it is removed. `demucs` and
+  `uroman` (`studio/lyric_video/timing.py`) and `reportlab` (the `guides/` PDF
+  builders) were imported but declared nowhere; they are now pinned in two
+  new extras, `lyrics` (install with `.[generation,lyrics]`) and `guides`.
+  `tests/test_dependency_declarations.py` parses every import under `asur/`,
+  `studio/` and `guides/` and fails on an undeclared one.
 - Every SDXL image ran on seed 0. `dispatch.run_job` called the image adapter
   without a seed, so the adapter's default was used for every background and
   they came out alike. `produce_assets` now seeds image job `i` (counted in

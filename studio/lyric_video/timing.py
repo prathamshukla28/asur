@@ -33,7 +33,8 @@ FREEZE (ASUR-VERSION-01)
   the three outputs + lyrics.txt into frozen.json. Later stages read those files and
   must never change them.
 
-REQUIREMENTS (all already installed): torch, torchaudio, demucs, uroman, soundfile.
+REQUIREMENTS: torch, torchaudio, demucs, uroman, soundfile.
+  pip install -e '.[generation,lyrics]'   (from asur/)
 
 RUN (from the asur/ directory):
   PYTHONPATH="$(pwd)" python3 studio/lyric_video/timing.py --project studio/lyric_video/project/<name>

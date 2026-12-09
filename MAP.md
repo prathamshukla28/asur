@@ -57,7 +57,7 @@ python3 studio/render_demo.py --idea "your idea"      # -> outputs/render_out/as
 python3 studio/edit_video.py --input clip.mp4         # -> outputs/edit_out/variant_*.mp4
 python3 studio/lyric_video/ingest.py --help           # lyric video pipeline
 
-# Rebuild the guides
+# Rebuild the guides (needs reportlab: pip install -e '.[guides]')
 python3 guides/make_brand_guide.py                    # -> guides/ASUR-Complete-Guide.pdf
 python3 guides/make_guide.py                          # -> guides/ASUR-Lyric-Video-Guide.pdf
 python3 guides/make_engineering_handbook.py           # -> guides/ASUR-Engineering-Handbook.pdf

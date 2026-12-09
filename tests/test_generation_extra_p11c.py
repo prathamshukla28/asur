@@ -30,7 +30,6 @@ tomllib = pytest.importorskip(
 REQUIRED_GENERATION_PACKAGES = (
     "moviepy",            # FFmpeg-backed editing/compositing
     "faster-whisper",     # word-level caption timing
-    "librosa",            # beat map / audio analysis
     "opentimelineio",     # timeline interchange (OTIO)
     "torch",              # tensor runtime (SDXL + Stable Audio)
     "diffusers",          # SDXL image pipeline
