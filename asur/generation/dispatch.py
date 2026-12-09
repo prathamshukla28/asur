@@ -98,7 +98,9 @@ def run_job(job: dict[str, Any], *, timeline: Any = None, out_dir: str) -> dict[
     if model == "FFmpeg":
         result = adapter(timeline, out_path)
     elif media_type == "image":
-        result = adapter(prompt, out_path)
+        # The seed comes from the job (produce_assets assigns base_seed + image
+        # index). A job without one keeps the adapter's old default of 0.
+        result = adapter(prompt, out_path, seed=int(params.get("seed", 0)))
     elif media_type == "audio_voice":
         result = adapter(prompt, out_path, voice=params.get("voice", "default"))
     elif media_type == "audio_music":

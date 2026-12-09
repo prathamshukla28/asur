@@ -47,11 +47,16 @@ __all__ = ["produce_assets"]
 #   user-camera -> creator-owned footage; there is no adapter to run
 _SKIP_MODELS = frozenset({"FFmpeg", "user-camera"})
 
+# Image job i (counted in plan order) is seeded DEFAULT_BASE_SEED + i unless the
+# caller passes another ``base_seed`` to ``produce_assets``.
+DEFAULT_BASE_SEED = 0
+
 
 def produce_assets(
     generation_plan_artifact: Artifact,
     *,
     out_dir: str,
+    base_seed: int = DEFAULT_BASE_SEED,
 ) -> dict[str, Any]:
     """Run a generation plan's AI jobs and group the produced files by role.
 
@@ -59,6 +64,12 @@ def produce_assets(
     per-project media-workspace ``_work`` directory). Returns the grouped result
     described in the module docstring. Fails closed on a raising adapter or a
     produced file that is missing from disk (ASUR-GATE-01).
+
+    Image jobs are seeded ``base_seed + i``, where ``i`` counts the image jobs
+    in plan order (0, 1, 2, ...). Every image therefore gets its own seed, and
+    the same plan + ``base_seed`` reproduces the same seeds. The seed is passed
+    to the adapter through the job's ``params['seed']`` and recorded in the
+    asset's ``provenance['seed']``.
     """
     # Lazy so a stdlib-only import of this module pulls no media dependency and
     # the boundary import-linter stays green.
@@ -76,6 +87,7 @@ def produce_assets(
     music: str | None = None
     assets: list[dict[str, Any]] = []
     skipped: list[str] = []
+    image_index = 0
 
     for job in jobs:
         model = str(job.get("model", "")).strip()
@@ -83,9 +95,22 @@ def produce_assets(
             skipped.append(str(job.get("job_id", job.get("target_asset", "<job>"))))
             continue
 
+        params = job.get("params", {})
+        seed: int | None = None
+        if str(params.get("media_type", "")) == "image":
+            seed = int(base_seed) + image_index
+            image_index += 1
+            # A copy: the plan artifact's job dicts are never mutated.
+            job = {**job, "params": {**params, "seed": seed}}
+
         # Run the real adapter. A raising adapter (missing extra) propagates -
         # we never swallow it into a partial set (ASUR-GATE-01).
         result = dispatch.run_job(job, out_dir=str(out))
+        if seed is not None:
+            # Record the seed actually used, even if an adapter omits it.
+            provenance = result.get("provenance")
+            if isinstance(provenance, dict):
+                result["provenance"] = {**provenance, "seed": seed}
 
         file_path = str(result.get("file_path", ""))
         if not file_path or not Path(file_path).is_file():

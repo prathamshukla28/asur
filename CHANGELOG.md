@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Every SDXL image ran on seed 0. `dispatch.run_job` called the image adapter
+  without a seed, so the adapter's default was used for every background and
+  they came out alike. `produce_assets` now seeds image job `i` (counted in
+  plan order) with `base_seed + i` (new `base_seed` argument, default 0),
+  passes it to the adapter through `params['seed']`, and records it in the
+  asset's `provenance['seed']`. The same plan and `base_seed` give the same
+  seeds.
 - `studio/edit_video.py` and `studio/render_demo.py` judged their finished
   videos against the 15 s hero-proof cap (the `verify_render` default), so a
   correct 19 s edit printed `status:fail`. Both now pass the final-render
