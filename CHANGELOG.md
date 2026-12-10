@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- The xfade join crashed with SIGSEGV in about one join in eight on GitHub's
+  ubuntu runners (so most CI runs, which render several videos), on the apt
+  ffmpeg 8.0.1 and the pinned imageio-ffmpeg 7.0.2 alike, on every runner CPU
+  model. The cause is an ffmpeg bug: `slideup` (and `slideleft`) read one
+  row (column) past the end of each plane on the first frame of a transition
+  that starts exactly on a frame (fixed upstream in FFmpeg 16a4ce48c7, not yet
+  in these builds). The adapter now runs those transitions as `slidedown` /
+  `slideright` on vertically (horizontally) flipped frames, which gives the
+  same pixels with no out-of-bounds read; offsets, durations and frame counts
+  are unchanged. Measured on GitHub runners with the integration chain's
+  nine-scene join: 92 crashes in 700 joins before, 0 in 800 after. Disabling
+  AVX-512 or AVX2 (`-cpuflags`) or single-threading the filters or decoders
+  did not help. Both CI integration runs (apt and pinned ffmpeg) now fail on
+  any fallback to hard cuts.
+- `ASUR_FFMPEG_DEBUG=1` runs every render command at `-loglevel verbose` and
+  keeps a longer stderr head and tail in render errors, so a crash that prints
+  nothing at the quiet default still leaves evidence. CI sets it and logs the
+  runner CPU and both ffmpeg versions.
 - `guides/make_brand_guide_v1.py` wrote `ASUR-Complete-Guide.pdf`, the same
   file as the current (v2) guide, so running it overwrote the v2 guide. It now
   writes `ASUR-Complete-Guide-v1.pdf`, the name the v2 guide already gives the

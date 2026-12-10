@@ -33,20 +33,26 @@ touching the system install:
 
 ```bash
 python -m venv ~/.venvs/asur-ffmpeg
-~/.venvs/asur-ffmpeg/bin/pip install imageio-ffmpeg==0.6.0     # static ffmpeg 7.1 with drawtext
+~/.venvs/asur-ffmpeg/bin/pip install imageio-ffmpeg==0.6.0     # static ffmpeg 7 with drawtext
 export ASUR_FFMPEG="$(~/.venvs/asur-ffmpeg/bin/python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
 "$ASUR_FFMPEG" -hide_banner -filters | grep drawtext           # should print the drawtext filter
 ```
 
-**Known ffmpeg issue:** the apt ffmpeg 8.0.1 (amd64v3 build) on GitHub's ubuntu runners segfaults in the
-xfade join. Asur then renders the same scenes with hard cuts, records why in the render provenance, and
-emits a `RuntimeWarning`; the video is still valid. CI therefore also runs the integration tier on the
-hash-pinned ffmpeg 7.1 above (`.github/ffmpeg-pin.txt`), where any fallback fails the job.
+**Known ffmpeg bug, worked around:** ffmpeg's `slideup` and `slideleft` xfade transitions read one row
+(or column) past the end of the frame on the first frame of a transition that starts exactly on a frame.
+That was a garbage line on macOS and a random SIGSEGV (about one join in eight) on GitHub's ubuntu
+runners, on every CPU model. It is fixed upstream (FFmpeg commit 16a4ce48c7; 7.1.6, 8.0.4, 8.1.4, 9.0.3)
+but not in imageio-ffmpeg 0.6.0 (7.0.2 on Linux), apt 8.0.1 or Homebrew 9.0.2. Asur therefore runs the
+slide as its mirror transition on flipped frames, which gives the same pixels without the bad read. If an
+xfade join still fails, Asur renders the same scenes with hard cuts, records why in the render provenance
+and emits a `RuntimeWarning`; the video is still valid. CI runs the integration tier on both the apt
+ffmpeg and the hash-pinned imageio-ffmpeg build (`.github/ffmpeg-pin.txt`), and any fallback fails the job.
 
 | Variable | Effect |
 |---|---|
 | `ASUR_FFMPEG` | Path (or command name) of the ffmpeg binary used for rendering, narration and measurement. |
 | `ASUR_FFPROBE` | The same, for ffprobe. It is independent of `ASUR_FFMPEG`; imageio-ffmpeg ships no ffprobe, so the system one keeps working. |
+| `ASUR_FFMPEG_DEBUG` | Set to `1` to run every render command at `-loglevel verbose` (instead of `warning`) and keep a longer stderr head and tail in render errors. Use it when a render fails or crashes without a message. |
 | `ASUR_FONTFILE` | The font file for captions. The default is the first of Arial Bold (macOS) or DejaVu Sans Bold (Linux) that exists; otherwise fontconfig chooses. |
 
 If an override points at a missing file, Asur fails closed with a "binary

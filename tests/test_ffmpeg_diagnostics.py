@@ -110,3 +110,60 @@ def test_xfade_failure_falls_back_to_a_trimmed_hard_cut_join(monkeypatch, tmp_pa
     transition = result["provenance"]["motion"]["transition"]
     assert transition["type"] == "cut" and transition["fallback_from"] == ffmpeg._TRANSITION
     assert "killed by SIGKILL" in transition["fallback_reason"]
+
+
+def _loglevel(cmd: list[str]) -> str:
+    return cmd[cmd.index("-loglevel") + 1]
+
+
+@pytest.mark.parametrize("value", ["", "0", "false", "no"])
+def test_normal_runs_stay_quiet(monkeypatch, value):
+    monkeypatch.setenv(ffmpeg.ENV_FFMPEG_DEBUG, value)
+    seen: list[list[str]] = []
+    monkeypatch.setattr(ffmpeg.subprocess, "run", lambda cmd, *a, **k: seen.append(cmd) or _Proc())
+    ffmpeg._run_ffmpeg(["ffmpeg", "-y", *ffmpeg._QUIET, "out.mp4"], timeout=5, what="x")
+    assert _loglevel(seen[0]) == "warning"
+
+
+def test_debug_env_raises_the_loglevel_without_touching_the_caller_argv(monkeypatch):
+    monkeypatch.setenv(ffmpeg.ENV_FFMPEG_DEBUG, "1")
+    seen: list[list[str]] = []
+    monkeypatch.setattr(ffmpeg.subprocess, "run", lambda cmd, *a, **k: seen.append(cmd) or _Proc())
+    argv = ["ffmpeg", "-y", *ffmpeg._QUIET, "out.mp4"]
+    ffmpeg._run_ffmpeg(argv, timeout=5, what="x")
+    assert _loglevel(seen[0]) == "verbose"
+    assert "-nostats" in seen[0]  # progress lines stay out even in debug mode
+    assert _loglevel(argv) == "warning"
+    assert ffmpeg._QUIET[-1] == "warning"
+
+
+def test_debug_env_keeps_more_stderr_in_the_failure(monkeypatch):
+    stderr = "\n".join(f"line {i}" for i in range(200))
+    monkeypatch.delenv(ffmpeg.ENV_FFMPEG_DEBUG, raising=False)
+    quiet = ffmpeg._failure("ffmpeg xfade join failed", _Proc(-11, stderr))
+    monkeypatch.setenv(ffmpeg.ENV_FFMPEG_DEBUG, "1")
+    debug = ffmpeg._failure("ffmpeg xfade join failed", _Proc(-11, stderr))
+    assert "killed by SIGSEGV" in quiet and "killed by SIGSEGV" in debug
+    assert "line 170" not in quiet and "line 170" in debug
+    assert "line 199" in quiet and "line 199" in debug
+
+
+def test_debug_crash_reaches_the_xfade_fallback_reason(monkeypatch, tmp_path):
+    """A crashed join under debug carries its verbose stderr tail into provenance."""
+    monkeypatch.setenv(ffmpeg.ENV_FFMPEG_DEBUG, "1")
+    monkeypatch.setattr(ffmpeg, "_ffmpeg_available", lambda: True)
+
+    def fake_run(cmd, *args, **kwargs):
+        graph = cmd[cmd.index("-filter_complex") + 1] if "-filter_complex" in cmd else ""
+        if "xfade=" in graph:
+            assert _loglevel(cmd) == "verbose"
+            return _Proc(-11, "[Parsed_xfade_3 @ 0x1] w:1080 h:1920\nlast message before the crash")
+        Path(cmd[-1]).write_bytes(b"\x00")
+        return _Proc()
+
+    monkeypatch.setattr(ffmpeg.subprocess, "run", fake_run)
+    scenes = [{"start": 0.0, "end": 2.0}, {"start": 2.0, "end": 4.0}]
+    with pytest.warns(RuntimeWarning, match="hard cuts"):
+        result = ffmpeg.render({"scenes": scenes}, str(tmp_path / "out.mp4"))
+    reason = result["provenance"]["motion"]["transition"]["fallback_reason"]
+    assert "killed by SIGSEGV" in reason and "last message before the crash" in reason

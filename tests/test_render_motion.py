@@ -104,11 +104,55 @@ def test_animated_drawtext_escapes_its_expressions(tmp_path):
 
 
 def test_xfade_graph_offsets_are_the_scene_boundaries():
+    graph = ffmpeg._xfade_graph([4.0, 5.5, 2.5], transition="fade", transition_s=0.12)
+    assert graph == (
+        "[0:v][1:v]xfade=transition=fade:duration=0.120:offset=4.000[x1];"
+        "[x1][2:v]xfade=transition=fade:duration=0.120:offset=9.500[v]"
+    )
+
+
+def test_slideup_runs_as_slidedown_on_flipped_frames():
+    """ffmpeg's slideup reads past the plane at progress 1.0; its mirror never does.
+
+    Same offsets and duration; every input is flipped once (in xfade's own
+    yuv444p, so the flip is lossless) and the result is flipped back once.
+    """
     graph = ffmpeg._xfade_graph([4.0, 5.5, 2.5], transition="slideup", transition_s=0.12)
     assert graph == (
-        "[0:v][1:v]xfade=transition=slideup:duration=0.120:offset=4.000[x1];"
-        "[x1][2:v]xfade=transition=slideup:duration=0.120:offset=9.500[v]"
+        "[0:v]format=yuv444p,vflip[m0];"
+        "[1:v]format=yuv444p,vflip[m1];"
+        "[2:v]format=yuv444p,vflip[m2];"
+        "[m0][m1]xfade=transition=slidedown:duration=0.120:offset=4.000[x1];"
+        "[x1][m2]xfade=transition=slidedown:duration=0.120:offset=9.500,vflip[v]"
     )
+    assert "slideup" not in graph
+
+
+@pytest.mark.parametrize(
+    ("transition", "flip", "run_as"),
+    [("slideup", "vflip", "slidedown"), ("slideleft", "hflip", "slideright")],
+)
+def test_out_of_bounds_slides_are_mirrored_for_any_scene_count(transition, flip, run_as):
+    durations = [1.5, 2.0, 3.25, 0.75, 4.0]
+    graph = ffmpeg._xfade_graph(durations, transition=transition, transition_s=0.2)
+    assert f"transition={transition}" not in graph
+    assert graph.count(f"transition={run_as}") == len(durations) - 1
+    assert graph.count(f"format=yuv444p,{flip}[m") == len(durations)
+    assert graph.count(flip) == len(durations) + 1  # each input once, the output once
+    assert graph.endswith(f",{flip}[v]")
+    assert re.findall(r"offset=([\d.]+)", graph) == ["1.500", "3.500", "6.750", "7.500"]
+
+
+def test_one_scene_has_no_xfade_graph():
+    assert ffmpeg._xfade_graph([3.0], transition="slideup", transition_s=0.12) == ""
+
+
+def test_safe_transitions_are_not_mirrored():
+    for transition in ("slidedown", "slideright", "fade"):
+        graph = ffmpeg._xfade_graph([2.0, 2.0], transition=transition, transition_s=0.12)
+        assert graph == (
+            f"[0:v][1:v]xfade=transition={transition}:duration=0.120:offset=2.000[v]"
+        )
 
 
 # -- render argv ---------------------------------------------------------------
@@ -159,6 +203,7 @@ def test_join_uses_xfade_at_the_timeline_boundaries(captured, tmp_path):
     final = captured[-1]
     graph = _graph(final)
     assert re.findall(r"offset=([\d.]+)", graph) == ["4.000", "9.500"]
+    assert "transition=slideup" not in graph and graph.endswith(",vflip[v]")
     assert "concat.txt" not in " ".join(final)
 
 

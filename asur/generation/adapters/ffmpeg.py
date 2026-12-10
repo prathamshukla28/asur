@@ -136,8 +136,20 @@ class RenderError(RuntimeError):
 # renders failed.)
 _QUIET = ["-hide_banner", "-nostats", "-loglevel", "warning"]
 
+# ``ASUR_FFMPEG_DEBUG=1`` raises every render command to ``-loglevel verbose`` and
+# keeps a longer stderr head/tail in failure messages. A crash (for example a
+# SIGSEGV) prints nothing at ``warning``; at ``verbose`` the error then shows
+# the stream setup and the last messages before the process died. Normal runs
+# stay quiet.
+ENV_FFMPEG_DEBUG = "ASUR_FFMPEG_DEBUG"
+_DEBUG_KEEP = 40
 
-def _failure(what: str, proc: Any, *, keep: int = 12) -> str:
+
+def _debug_enabled() -> bool:
+    return os.environ.get(ENV_FFMPEG_DEBUG, "").strip().lower() not in ("", "0", "false", "no")
+
+
+def _failure(what: str, proc: Any, *, keep: int | None = None) -> str:
     """Readable failure text: exit status (including a fatal signal) + stderr head/tail.
 
     A process killed by a signal (for example the kernel's OOM killer sending
@@ -145,6 +157,8 @@ def _failure(what: str, proc: Any, *, keep: int = 12) -> str:
     evidence. Progress lines are dropped; the first and last ``keep`` lines of
     what remains are kept, so neither the first error nor the final one is lost.
     """
+    if keep is None:
+        keep = _DEBUG_KEEP if _debug_enabled() else 12
     code = getattr(proc, "returncode", None)
     if isinstance(code, int) and code < 0:
         try:
@@ -166,7 +180,16 @@ def _failure(what: str, proc: Any, *, keep: int = 12) -> str:
 
 
 def _run_ffmpeg(cmd: list[str], *, timeout: float, what: str) -> Any:
-    """``subprocess.run`` for an ffmpeg command; a timeout becomes a ``RenderError``."""
+    """``subprocess.run`` for an ffmpeg command; a timeout becomes a ``RenderError``.
+
+    With ``ASUR_FFMPEG_DEBUG`` set, the quiet ``-loglevel warning`` becomes
+    ``-loglevel verbose`` so a failure carries useful stderr.
+    """
+    if _debug_enabled():
+        cmd = list(cmd)
+        for i in range(len(cmd) - 1):
+            if cmd[i] == "-loglevel" and cmd[i + 1] == "warning":
+                cmd[i + 1] = "verbose"
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as exc:
@@ -622,6 +645,24 @@ def _concat(
         raise RenderError(_failure("ffmpeg concat failed", proc))
 
 
+# ffmpeg's ``slideup`` / ``slideleft`` xfade transitions read one row (column)
+# past the end of every plane on the first transition frame, whenever an offset
+# falls exactly on a frame (progress 1.0: the wrap-around adds ``height`` to a
+# remainder of 0). Depending on the heap layout that is a silent garbage row or
+# a SIGSEGV; on GitHub's ubuntu runners about one join in eight crashed, on
+# every CPU model. Fixed upstream in FFmpeg 16a4ce48c7 (n7.1.6, n8.0.4, n8.1.4,
+# n9.0.3) but not in the builds people have (7.0.2 in imageio-ffmpeg 0.6.0, apt
+# 8.0.1, Homebrew 9.0.2). The mirrored transitions (``slidedown`` /
+# ``slideright``) never leave the plane, and a mirror transition of mirrored
+# frames is pixel-identical to the requested one, so the graph flips into
+# mirrored space (losslessly, in xfade's own yuv444p), runs the safe
+# transition, and flips back once at the end.
+_MIRRORED_TRANSITIONS = {
+    "slideup": ("vflip", "slidedown"),
+    "slideleft": ("hflip", "slideright"),
+}
+
+
 def _xfade_graph(durations: list[float], *, transition: str, transition_s: float) -> str:
     """Chain ``xfade`` over N card inputs; scene k+1 starts at its timeline start.
 
@@ -629,16 +670,27 @@ def _xfade_graph(durations: list[float], *, transition: str, transition_s: float
     cards 0..k the stream is ``sum(d[0..k]) + transition_s`` long and the next
     xfade's offset is exactly ``sum(d[0..k])``: the joined video keeps the
     timeline's total length and every scene keeps its start time.
+
+    ``slideup`` / ``slideleft`` run as their mirror transition on flipped
+    frames (see ``_MIRRORED_TRANSITIONS``); the offsets and output are the same.
     """
+    if len(durations) < 2:
+        return ""
+    flip, run_as = _MIRRORED_TRANSITIONS.get(transition, ("", transition))
     parts: list[str] = []
-    prev = "[0:v]"
+    if flip:
+        parts = [f"[{k}:v]format=yuv444p,{flip}[m{k}]" for k in range(len(durations))]
+    src = (lambda k: f"[m{k}]") if flip else (lambda k: f"[{k}:v]")
+    prev = src(0)
     offset = 0.0
     for k in range(1, len(durations)):
         offset += durations[k - 1]
-        label = "[v]" if k == len(durations) - 1 else f"[x{k}]"
+        last = k == len(durations) - 1
+        label = "[v]" if last else f"[x{k}]"
+        tail = f",{flip}" if flip and last else ""
         parts.append(
-            f"{prev}[{k}:v]xfade=transition={transition}:duration={transition_s:.3f}"
-            f":offset={offset:.3f}{label}"
+            f"{prev}{src(k)}xfade=transition={run_as}:duration={transition_s:.3f}"
+            f":offset={offset:.3f}{tail}{label}"
         )
         prev = label
     return ";".join(parts)
@@ -800,11 +852,12 @@ def render(
                 _xfade_join(cards, durations, out, audio_path=voice, music_path=music,
                             transition_s=trans)
             except RenderError as exc:
-                # One ffmpeg pass holding every scene open for the xfade chain
-                # has died on some builds (CI, ffmpeg 8.0.1 amd64v3) with no
-                # error message of its own. Keep the render: join the same
-                # cards with hard cuts, trimmed to the timeline so timing is
-                # unchanged, and record why in provenance (never a silent swap).
+                # Safety net: an xfade join that still fails (an ffmpeg bug
+                # like the slide out-of-bounds read worked around in
+                # ``_xfade_graph``, or a build without xfade) must not lose the
+                # render. Join the same cards with hard cuts, trimmed to the
+                # timeline so timing is unchanged, and record why in
+                # provenance (never a silent swap).
                 xfade_fallback = str(exc)
                 warnings.warn(
                     f"xfade transitions failed; rendered with hard cuts instead: {exc}",
